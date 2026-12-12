@@ -16,7 +16,87 @@
   }
   #scene { position: fixed; inset: 0; touch-action: none; cursor: grab; }
   #scene:active { cursor: grabbing; }
-  #scene canvas { display: block; }
+  #scene canvas { display: block; touch-action: none; }
+
+  /* AR DOM overlay: pinch/drag surface + zoom buttons, only live in XR.
+     Kept rendered (transparent, no hit-testing) so it can be handed to
+     the XR session as the dom-overlay root. */
+  #xrOverlay {
+    position: fixed; inset: 0; z-index: 15; opacity: 0;
+    pointer-events: none; touch-action: none; user-select: none;
+    -webkit-user-select: none; transition: opacity .3s ease;
+  }
+  body.xr-on #xrOverlay { opacity: 1; pointer-events: auto; }
+  #xrOverlay .xr-hint {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    top: max(16px, env(safe-area-inset-top, 0px));
+    padding: 9px 16px; border-radius: 999px; text-align: center;
+    width: max-content; max-width: calc(100vw - 32px);
+    font-size: 13px; font-weight: 650; line-height: 1.4; color: #eaf7ff;
+    background: rgba(5,32,62,.72); border: 1px solid rgba(140,220,255,.4);
+    pointer-events: none;
+  }
+  #xrOverlay .xr-zoom {
+    position: absolute; right: 16px;
+    bottom: calc(22px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  #xrOverlay .xr-zoom button {
+    width: 58px; height: 58px; border-radius: 50%; cursor: pointer;
+    font: inherit; font-size: 28px; font-weight: 700; line-height: 1; color: #eaf7ff;
+    background: linear-gradient(160deg, rgba(10,70,120,.85), rgba(6,40,78,.85));
+    border: 1px solid rgba(140,220,255,.55);
+    box-shadow: 0 10px 26px rgba(0,10,30,.5), inset 0 1px 0 rgba(200,240,255,.25);
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none; touch-action: none;
+  }
+  body.xr-on #xrOverlay .xr-zoom button { pointer-events: auto; }
+  #xrOverlay .xr-zoom button:active { transform: scale(.94); border-color: rgba(255,217,138,.9); }
+  #xrOverlay .xr-move {
+    position: absolute; left: 16px;
+    bottom: calc(22px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    min-height: 54px; padding: 13px 20px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 15px; font-weight: 700; color: #fff7e6;
+    background: linear-gradient(160deg, rgba(178,120,26,.88), rgba(122,76,14,.88));
+    border: 1px solid rgba(255,217,138,.8);
+    box-shadow: 0 10px 26px rgba(0,10,30,.5), inset 0 1px 0 rgba(255,240,210,.3);
+    pointer-events: none; touch-action: none;
+  }
+  body.xr-on #xrOverlay .xr-move { pointer-events: auto; }
+  #xrOverlay .xr-move:active { transform: scale(.96); }
+  /* Underwater tint over the whole AR view (room + island submerged). */
+  #xrTint {
+    position: absolute; inset: 0; pointer-events: none; opacity: 0;
+    transition: opacity .6s ease;
+    background:
+      radial-gradient(120% 90% at 50% 0%, rgba(64,190,225,.20) 0%, rgba(10,90,150,.30) 55%, rgba(3,40,85,.48) 100%),
+      linear-gradient(180deg, rgba(30,140,190,.16), rgba(4,55,110,.34));
+  }
+  body.xr-on.xr-underwater #xrTint { opacity: 1; }
+  #xrOverlay .xr-water {
+    position: absolute; left: 16px;
+    bottom: calc(88px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    min-height: 48px; padding: 11px 18px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 14.5px; font-weight: 700; color: #dff6ff;
+    background: linear-gradient(160deg, rgba(8,90,140,.88), rgba(5,50,100,.88));
+    border: 1px solid rgba(140,220,255,.65);
+    box-shadow: 0 10px 26px rgba(0,10,30,.5), inset 0 1px 0 rgba(200,240,255,.3);
+    pointer-events: none; touch-action: none;
+  }
+  body.xr-on #xrOverlay .xr-water { pointer-events: auto; }
+  #xrOverlay .xr-water:active { transform: scale(.96); }
+  #xrOverlay .xr-dive {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    bottom: calc(96px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    min-height: 58px; padding: 14px 34px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 18px; font-weight: 800; letter-spacing: .3px; color: #eaf9ff;
+    background: linear-gradient(160deg, rgba(14,130,190,.92), rgba(6,70,140,.92));
+    border: 1px solid rgba(160,230,255,.85);
+    box-shadow: 0 12px 30px rgba(0,20,50,.55), inset 0 1px 0 rgba(220,250,255,.4);
+    opacity: 0; pointer-events: none; touch-action: none; transition: opacity .4s ease;
+  }
+  body.xr-on.xr-stage1 #xrOverlay .xr-dive { opacity: 1; pointer-events: auto; }
+  #xrOverlay .xr-dive:active { transform: translateX(-50%) scale(.96); }
 
   .panel {
     position: fixed; top: max(16px, env(safe-area-inset-top, 0px)); left: 16px; z-index: 10;
@@ -136,6 +216,18 @@
   </button>
 </nav>
 
+<div id="xrOverlay" aria-hidden="true">
+  <div id="xrTint"></div>
+  <div class="xr-hint" id="xrHint">Walk into the ocean</div>
+  <button class="xr-dive" id="xrDiveBtn" type="button" tabindex="-1">Dive in</button>
+  <button class="xr-water" id="xrWaterBtn" type="button" tabindex="-1" aria-pressed="true">Underwater: on</button>
+  <button class="xr-move" id="xrMoveBtn" type="button" tabindex="-1">Move island here</button>
+  <div class="xr-zoom">
+    <button id="xrZoomIn" type="button" tabindex="-1" aria-label="Zoom in">+</button>
+    <button id="xrZoomOut" type="button" tabindex="-1" aria-label="Zoom out">&minus;</button>
+  </div>
+</div>
+
 <div id="loader"><div class="bubbles"><span></span><span></span><span></span></div><p>Diving in</p></div>
 <div id="err" role="alert"></div>
 
@@ -193,7 +285,8 @@ function initUnderwaterCity() {
 
 
   /* ---------- lights ---------- */
-  scene.add(new THREE.HemisphereLight(0xbfeaff, 0x0b355e, 0.95));
+  var hemiLight = new THREE.HemisphereLight(0xbfeaff, 0x0b355e, 0.95);
+  scene.add(hemiLight);
   var sun = new THREE.DirectionalLight(0xd8f4ff, 2.1);
   sun.position.set(7, 16, 5);
   sun.castShadow = true;
@@ -548,6 +641,7 @@ function initUnderwaterCity() {
     var palaceLight = new THREE.PointLight(0xffc978, 14, 11, 1.8);
     palaceLight.position.set(0, 2.2, 2.4);
     palace.add(palaceLight);
+    palace.userData.light = palaceLight;
   })();
 
   /* ---------- treasure chest ---------- */
@@ -1040,6 +1134,10 @@ function initUnderwaterCity() {
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
   controls.enablePan = false;
+  controls.enableZoom = true;
+  controls.zoomSpeed = 0.85;
+  // Smooth two-finger pinch (dolly) that can also twist to rotate.
+  if (THREE.TOUCH) controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
   controls.minDistance = 6;
   controls.maxDistance = 30;
   controls.minPolarAngle = 0.18;
@@ -1115,6 +1213,7 @@ function initUnderwaterCity() {
   var xrMode = null;        // 'immersive-ar' | 'immersive-vr' | null
   var xrChecked = false;
   var inXR = false;
+  var xrOverlayEl = document.getElementById('xrOverlay');
 
   function checkXR() {
     if (!('xr' in navigator) || !navigator.xr || !navigator.xr.isSessionSupported) {
@@ -1139,51 +1238,554 @@ function initUnderwaterCity() {
       return;
     }
     var init = xrMode === 'immersive-ar'
-      ? { optionalFeatures: ['local', 'hit-test'] }
+      ? {
+          optionalFeatures: ['local', 'local-floor', 'hit-test', 'dom-overlay'],
+          domOverlay: { root: xrOverlayEl }
+        }
       : { optionalFeatures: ['local', 'local-floor'] };
     navigator.xr.requestSession(xrMode, init).then(function (session) {
-      return renderer.xr.setSession(session);
+      return renderer.xr.setSession(session).then(function () {
+        if (xrMode === 'immersive-ar') setupARAnchoring(session);
+      });
     }).catch(function (err) {
       showToast('Could not start ' + (xrMode === 'immersive-ar' ? 'AR' : 'VR') + ' on this device (' +
         (err && err.name ? err.name : 'not allowed') + '). The 3D city still works here — try the <b>Dive tour</b>.', 6500);
     });
   });
 
-  var savedWorld = { pos: new THREE.Vector3(), scale: 1 };
+  var savedWorld = { pos: new THREE.Vector3(), scale: 1, rotY: 0 };
+  var xrPlaced = false;
+  var xrFrames = 0;
+  // Island is ~12.9 units across, so this scale makes it ~1.45 m wide in
+  // the room — a large floor/table diorama, not a tiny model.
+  var XR_SCALE = 0.112;
+  var XR_DISTANCE = 1.55; // metres in front of the viewer
+
+  /* ---------- underwater mode ----------
+     AR (default ON, toggleable): deep-blue tint over the whole view,
+     blue fog, plankton + bubbles drifting past the camera, soft god
+     rays and blue-green light grading, so the room feels submerged.
+     VR: always fully underwater — deep-blue environment all around,
+     the same particles/rays around the viewer, gentle floating bob. */
+  var xrUnderwater = true;
+  var xrWaterGroup = new THREE.Group();
+  xrWaterGroup.visible = false;
+  scene.add(xrWaterGroup);
+  var xrWaterRays = [];
+  var xrWaterClouds = [];
+  (function buildWaterVolume() {
+    function cloud(count, size, color, opacity) {
+      var positions = new Float32Array(count * 3);
+      var speeds = new Float32Array(count);
+      for (var i = 0; i < count; i++) {
+        var a = rr(0, 6.28), r = rr(0.45, 2.6);
+        positions[i * 3] = Math.cos(a) * r;
+        positions[i * 3 + 1] = rr(-1.3, 1.7);
+        positions[i * 3 + 2] = Math.sin(a) * r;
+        speeds[i] = rr(0.03, 0.12);
+      }
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      var points = new THREE.Points(geo, new THREE.PointsMaterial({
+        map: dotTex, color: color, size: size, transparent: true, opacity: opacity,
+        depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false
+      }));
+      points.renderOrder = 15;
+      points.frustumCulled = false;
+      xrWaterGroup.add(points);
+      xrWaterClouds.push({ points: points, base: positions.slice(), speeds: speeds, count: count, baseOpacity: opacity });
+    }
+    cloud(240, 0.035, 0xbfe9ff, 0.65);  // plankton motes
+    cloud(90, 0.09, 0xd8f4ff, 0.5);     // bubbles drifting past
+    // soft god-ray shafts around the viewer
+    [[-1.4, -1.2, 0.5], [0.6, -1.8, 0.7], [1.6, -0.6, 0.45], [-0.8, 1.4, 0.55], [1.2, 1.5, 0.4], [-1.9, 0.4, 0.6]].forEach(function (r, idx) {
+      var ray = new THREE.Mesh(
+        new THREE.CylinderGeometry(r[2] * 0.35, r[2], 4.5, 16, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0x8fe0ff, transparent: true, opacity: 0.06,
+          depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false
+        })
+      );
+      ray.position.set(r[0], 1.1, r[1]);
+      ray.rotation.z = 0.2;
+      ray.renderOrder = 14;
+      xrWaterGroup.add(ray);
+      xrWaterRays.push({ mesh: ray, phase: idx * 1.31, base: 0.06 });
+    });
+  })();
+
+  function applyUnderwaterMode() {
+    var active = inXR && (xrMode === 'immersive-vr' || xrUnderwater);
+    xrWaterGroup.visible = active && (xrMode === 'immersive-vr' || xrDiveT > 0.02);
+    document.body.classList.toggle('xr-underwater', active && xrMode === 'immersive-ar');
+    var btn = document.getElementById('xrWaterBtn');
+    if (btn) {
+      btn.textContent = 'Underwater: ' + (xrUnderwater ? 'on' : 'off');
+      btn.setAttribute('aria-pressed', xrUnderwater ? 'true' : 'false');
+    }
+    if (!inXR) return;
+    if (active) {
+      // Blue-green grading on the island + depth fog.
+      hemiLight.color.set(0xa8ecff); hemiLight.groundColor.set(0x0a5066);
+      sun.color.set(0xc8f2ff);
+      fill.color.set(0x3fd9c2);
+      scene.fog = new THREE.FogExp2(0x0b5a86, xrMode === 'immersive-vr' ? 0.035 : 0.24);
+      renderer.toneMappingExposure = 0.86;
+    } else {
+      hemiLight.color.set(0xbfeaff); hemiLight.groundColor.set(0x0b355e);
+      sun.color.set(0xd8f4ff);
+      fill.color.set(0x5fb6e8);
+      scene.fog = null;
+      renderer.toneMappingExposure = 0.78;
+    }
+  }
+  var xrWaterBtn = document.getElementById('xrWaterBtn');
+  if (xrWaterBtn) {
+    xrWaterBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    xrWaterBtn.addEventListener('pointerup', function (e) { e.stopPropagation(); });
+    xrWaterBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      xrUnderwater = !xrUnderwater;
+      applyUnderwaterMode();
+    });
+  }
+
+  /* ---------- staged AR story: ocean -> dive -> city ----------
+     Stage 1: shimmering ocean surface on the floor ahead.
+     Stage 2: walking into it (or tapping Dive in / the screen) ramps
+     the underwater effect in like dipping the phone into water.
+     Stage 3: the city island is revealed ahead, anchored in the room. */
+  var xrStage = 0;        // 0 none, 1 ocean, 2 diving, 3 city
+  var xrDiveT = 0;        // 0 above water .. 1 fully underwater
+  var xrDiveStart = 0;
+  var xrAutoDiveAt = 0;
+  var xrUwFactor = 0;     // eased underwater intensity 0..1
+  var OCEAN_RADIUS = 1.0;
+  var xrHintEl = document.getElementById('xrHint');
+  var xrTintEl = document.getElementById('xrTint');
+  function setXRHint(text) { if (xrHintEl) xrHintEl.textContent = text; }
+
+  var xrOcean = new THREE.Group();
+  xrOcean.visible = false;
+  scene.add(xrOcean);
+  var xrOceanUniforms = { uTime: { value: 0 }, uAlpha: { value: 1 } };
+  (function buildOcean() {
+    var disc = new THREE.Mesh(
+      new THREE.CircleGeometry(OCEAN_RADIUS, 56),
+      new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+        uniforms: xrOceanUniforms,
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: [
+          'varying vec2 vUv; uniform float uTime; uniform float uAlpha;',
+          'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }',
+          'void main(){',
+          ' vec2 c = vUv - 0.5; float r = length(c) * 2.0; float ang = atan(c.y, c.x);',
+          ' float wave = sin(r * 16.0 - uTime * 2.2 + sin(ang * 6.0 + uTime * 0.9) * 1.4) * 0.5 + 0.5;',
+          ' float wave2 = sin(r * 30.0 - uTime * 3.4 + cos(ang * 9.0 - uTime) * 1.2) * 0.5 + 0.5;',
+          ' float sparkle = step(0.985, hash(floor(vUv * 90.0) + floor(uTime * 3.0)));',
+          ' vec3 deep = vec3(0.02, 0.32, 0.62); vec3 shallow = vec3(0.15, 0.75, 0.92);',
+          ' vec3 col = mix(deep, shallow, wave * 0.55 + wave2 * 0.3);',
+          ' col += sparkle * vec3(0.7, 0.9, 1.0);',
+          ' float alpha = smoothstep(1.0, 0.72, r) * (0.62 + wave * 0.28) * uAlpha;',
+          ' gl_FragColor = vec4(col, alpha); }'
+        ].join('\n')
+      })
+    );
+    disc.rotation.x = -Math.PI / 2;
+    disc.renderOrder = 12;
+    xrOcean.add(disc);
+    var rim = new THREE.Mesh(
+      new THREE.TorusGeometry(OCEAN_RADIUS, 0.018, 10, 64),
+      new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.85, depthWrite: false, fog: false })
+    );
+    rim.rotation.x = Math.PI / 2;
+    rim.renderOrder = 13;
+    xrOcean.add(rim);
+    xrOcean.userData.rim = rim;
+  })();
+
+  function startDive() {
+    if (!inXR || xrStage !== 1) return;
+    xrStage = 2;
+    xrDiveStart = performance.now();
+    xrAutoDiveAt = 0;
+    document.body.classList.remove('xr-stage1');
+    setXRHint('Diving under…');
+  }
+  var xrDiveBtn = document.getElementById('xrDiveBtn');
+  if (xrDiveBtn) {
+    xrDiveBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    xrDiveBtn.addEventListener('pointerup', function (e) { e.stopPropagation(); });
+    xrDiveBtn.addEventListener('click', function (e) { e.stopPropagation(); startDive(); });
+  }
+
+  // Lay the ocean surface ahead and hide the city beyond it until the
+  // dive. hit = detected floor point, or null for fixed-distance.
+  function setupOceanStage(hit, keepRotation, autoDiveDelayMs) {
+    var camPos = new THREE.Vector3();
+    camera.getWorldPosition(camPos);
+    var fwd = new THREE.Vector3();
+    camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 0.04) fwd.set(0, 0, -1);
+    fwd.normalize();
+    var oceanPos = hit
+      ? new THREE.Vector3(hit.x, hit.y, hit.z)
+      : new THREE.Vector3(camPos.x + fwd.x * 1.6, camPos.y - 1.45, camPos.z + fwd.z * 1.6);
+    xrOcean.position.set(oceanPos.x, oceanPos.y + 0.02, oceanPos.z);
+    xrOcean.visible = true;
+    xrOceanUniforms.uAlpha.value = 1;
+    if (xrOcean.userData.rim) xrOcean.userData.rim.material.opacity = 0.85;
+    // City anchored just beyond the ocean, resting on the same floor.
+    xrSurfaceY = oceanPos.y;
+    world.position.set(
+      oceanPos.x + fwd.x * 1.05,
+      oceanPos.y + ISLAND_BOTTOM * XR_SCALE * xrUserScale,
+      oceanPos.z + fwd.z * 1.05
+    );
+    if (!keepRotation) {
+      world.rotation.y = Math.atan2(-fwd.x, -fwd.z);
+      xrCurrentRotY = xrTargetRotY = world.rotation.y;
+    }
+    world.visible = false;
+    xrStage = 1;
+    xrDiveT = 0;
+    xrAutoDiveAt = autoDiveDelayMs ? performance.now() + autoDiveDelayMs : 0;
+    xrPlaced = true;
+    document.body.classList.add('xr-stage1');
+    setXRHint('Walk into the ocean');
+    applyUnderwaterMode();
+  }
+
+  /* ---------- world anchoring / tap-to-place ----------
+     The island lives in the session reference space (local-floor when
+     available, otherwise local — both world-locked), so it stays fixed
+     in the room while the viewer walks toward and around it. Hit-test
+     finds the floor/surface the viewer is pointing at; tapping (or the
+     "Move island here" button) re-anchors the island there, keeping
+     its current scale and rotation. */
+  var xrHitTestSource = null;
+  var xrHitSetupDone = false;
+  var xrHit = null;        // {x,y,z,ny,at} latest centre-ray surface hit
+  var xrSurfaceY = null;   // surface height the island is sitting on
+  var ISLAND_BOTTOM = 2.82; // rock underside, in world units below origin
+
+  var xrReticle = new THREE.Mesh(
+    new THREE.RingGeometry(0.09, 0.115, 36),
+    new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthTest: false, fog: false })
+  );
+  xrReticle.rotation.x = -Math.PI / 2;
+  xrReticle.renderOrder = 20;
+  xrReticle.visible = false;
+  scene.add(xrReticle);
+
+  function setupARAnchoring(session) {
+    // Prefer local-floor so heights are measured from the real floor.
+    if (session.requestReferenceSpace) {
+      session.requestReferenceSpace('local-floor').then(function (space) {
+        if (!inXR) return;
+        renderer.xr.setReferenceSpace(space);
+        xrPlaced = false; xrFrames = 0; // re-place in the new space
+        world.visible = false;
+      }).catch(function () { /* local space is still world-locked */ });
+      session.requestReferenceSpace('viewer').then(function (viewerSpace) {
+        if (!session.requestHitTestSource) return null;
+        return session.requestHitTestSource({ space: viewerSpace });
+      }).then(function (source) {
+        if (source) xrHitTestSource = source;
+        xrHitSetupDone = true;
+      }).catch(function () { xrHitTestSource = null; xrHitSetupDone = true; });
+    }
+  }
+
+  function xrValidHit(minDist) {
+    if (!xrHit || performance.now() - xrHit.at > 600) return null;
+    if (xrHit.ny < 0.7) return null; // horizontal surfaces only
+    var camPos = new THREE.Vector3();
+    camera.getWorldPosition(camPos);
+    var dx = xrHit.x - camPos.x, dz = xrHit.z - camPos.z;
+    var dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist < (minDist || 0.5) || dist > 3.5) return null;
+    return xrHit;
+  }
+  function placeOnSurface(hit, keepRotation) {
+    xrSurfaceY = hit.y;
+    world.position.set(hit.x, hit.y + ISLAND_BOTTOM * XR_SCALE * xrUserScale, hit.z);
+    if (!keepRotation) {
+      var fwd = new THREE.Vector3();
+      camera.getWorldDirection(fwd);
+      fwd.y = 0;
+      if (fwd.lengthSq() > 0.04) {
+        fwd.normalize();
+        world.rotation.y = Math.atan2(-fwd.x, -fwd.z);
+        xrCurrentRotY = xrTargetRotY = world.rotation.y;
+      }
+    }
+    world.visible = true;
+    xrPlaced = true;
+  }
+  // Re-anchor at the new location: on the pointed-at surface when
+  // hit-test has one, otherwise fixed distance in front of the viewer.
+  // Current pinch scale and rotation are preserved either way.
+  function placeIslandHere() {
+    if (!inXR) return;
+    // New room/location: ocean surface appears here first, then the
+    // dive reveals the city again (scale/rotation preserved).
+    setupOceanStage(xrValidHit(0.5), true, 1400);
+  }
+
+  /* ---------- AR zoom / rotate gestures (DOM overlay touches) ----------
+     Two-finger pinch scales the island (0.5x–3x of the default above),
+     one-finger drag rotates it sideways and pulls it closer / pushes it
+     away vertically, and the overlay + / − buttons step the same scale.
+     Targets are eased toward in animate() so motion stays smooth. */
+  var XR_MIN_ZOOM = 0.5, XR_MAX_ZOOM = 3;
+  var xrUserScale = 1, xrTargetScale = 1;   // factor of XR_SCALE
+  var xrCurrentRotY = 0, xrTargetRotY = 0;
+  function clampXRZoom(v) { return Math.max(XR_MIN_ZOOM, Math.min(XR_MAX_ZOOM, v)); }
+
+  var xrPointers = {};        // pointerId -> {x, y}
+  var xrPointerCount = 0;
+  var xrPinchStartDist = 0, xrPinchStartScale = 1;
+  var xrDragLast = null;
+  var xrTapStart = null;      // {x, y, at, id} for tap-to-place
+
+  function xrPointerList() {
+    var list = [];
+    for (var id in xrPointers) list.push(xrPointers[id]);
+    return list;
+  }
+  function xrMoveIsland(dy) {
+    // Vertical drag: pull down = island comes closer, push up = farther.
+    var camPos = new THREE.Vector3();
+    camera.getWorldPosition(camPos);
+    var fwd = new THREE.Vector3();
+    camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 0.04) return;
+    fwd.normalize();
+    world.position.addScaledVector(fwd, -dy * 0.0035);
+    // Keep it within comfortable reach of the viewer.
+    var offX = world.position.x - camPos.x, offZ = world.position.z - camPos.z;
+    var dist = Math.sqrt(offX * offX + offZ * offZ);
+    if (dist > 0.001) {
+      var clamped = Math.max(0.65, Math.min(3.2, dist));
+      world.position.x = camPos.x + offX / dist * clamped;
+      world.position.z = camPos.z + offZ / dist * clamped;
+    }
+  }
+  xrOverlayEl.addEventListener('pointerdown', function (e) {
+    if (!inXR) return;
+    e.preventDefault();
+    try { xrOverlayEl.setPointerCapture(e.pointerId); } catch (err) {}
+    xrPointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    xrPointerCount++;
+    var list = xrPointerList();
+    if (list.length === 2) {
+      var dx = list[0].x - list[1].x, dy = list[0].y - list[1].y;
+      xrPinchStartDist = Math.sqrt(dx * dx + dy * dy) || 1;
+      xrPinchStartScale = xrTargetScale;
+      xrDragLast = null;
+      xrTapStart = null;
+    } else if (list.length === 1) {
+      xrDragLast = { x: e.clientX, y: e.clientY };
+      xrTapStart = { x: e.clientX, y: e.clientY, at: performance.now(), id: e.pointerId };
+    }
+  });
+  xrOverlayEl.addEventListener('pointermove', function (e) {
+    if (!inXR || !xrPointers[e.pointerId]) return;
+    e.preventDefault();
+    xrPointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    var list = xrPointerList();
+    if (list.length >= 2) {
+      var dx = list[0].x - list[1].x, dy = list[0].y - list[1].y;
+      var dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      xrTargetScale = clampXRZoom(xrPinchStartScale * dist / xrPinchStartDist);
+    } else if (list.length === 1 && xrDragLast) {
+      var ddx = e.clientX - xrDragLast.x, ddy = e.clientY - xrDragLast.y;
+      xrDragLast = { x: e.clientX, y: e.clientY };
+      xrTargetRotY += ddx * 0.008;
+      if (ddy) xrMoveIsland(ddy);
+    }
+  });
+  function xrPointerEnd(e) {
+    if (!xrPointers[e.pointerId]) return;
+    // A short, still single-finger tap re-anchors the island here;
+    // anything that moved was a drag/pinch, not a tap.
+    var isTap = e.type === 'pointerup' && xrTapStart && xrTapStart.id === e.pointerId &&
+      performance.now() - xrTapStart.at < 400 &&
+      Math.abs(e.clientX - xrTapStart.x) < 12 &&
+      Math.abs(e.clientY - xrTapStart.y) < 12;
+    if (xrTapStart && xrTapStart.id === e.pointerId) xrTapStart = null;
+    delete xrPointers[e.pointerId];
+    xrPointerCount = Math.max(0, xrPointerCount - 1);
+    var list = xrPointerList();
+    // Hand back to one-finger drag without a jump.
+    xrDragLast = list.length === 1 ? { x: list[0].x, y: list[0].y } : null;
+    if (isTap) { if (xrStage === 1) startDive(); else placeIslandHere(); }
+  }
+  xrOverlayEl.addEventListener('pointerup', xrPointerEnd);
+  xrOverlayEl.addEventListener('pointercancel', xrPointerEnd);
+
+  var xrMoveBtn = document.getElementById('xrMoveBtn');
+  if (xrMoveBtn) {
+    xrMoveBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    xrMoveBtn.addEventListener('pointerup', function (e) { e.stopPropagation(); });
+    xrMoveBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      placeIslandHere();
+    });
+  }
+
+  function xrZoomButton(id, factor) {
+    var btn = document.getElementById(id);
+    if (!btn) return;
+    btn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (inXR) xrTargetScale = clampXRZoom(xrTargetScale * factor);
+    });
+  }
+  xrZoomButton('xrZoomIn', 1.3);
+  xrZoomButton('xrZoomOut', 1 / 1.3);
+
+  // Place the city in front of wherever the viewer actually is and is
+  // facing when the session starts, instead of assuming the reference
+  // space origin. Runs a few frames in, once the XR pose has updated
+  // the camera (see animate()).
+  function placeWorldInFrontOfViewer(keepRotation) {
+    var camPos = new THREE.Vector3();
+    camera.getWorldPosition(camPos);
+    var fwd = new THREE.Vector3();
+    camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 0.04) fwd.set(0, 0, -1); // looking straight down/up
+    fwd.normalize();
+    xrSurfaceY = null; // floating at table height, not on a detected surface
+    world.position.set(
+      camPos.x + fwd.x * XR_DISTANCE,
+      camPos.y - 1.02, // low, like on the floor/table — not floating at chest height
+      camPos.z + fwd.z * XR_DISTANCE
+    );
+    if (!keepRotation) {
+      // Turn the city's front (palace door + treasure chest) toward the viewer.
+      world.rotation.y = Math.atan2(-fwd.x, -fwd.z);
+      xrCurrentRotY = xrTargetRotY = world.rotation.y;
+    }
+    world.visible = true;
+  }
+
   renderer.xr.addEventListener('sessionstart', function () {
     inXR = true;
+    xrPlaced = false;
+    xrFrames = 0;
+    xrUserScale = xrTargetScale = 1;
+    xrCurrentRotY = xrTargetRotY = 0;
+    xrPointers = {}; xrPointerCount = 0; xrDragLast = null; xrTapStart = null;
+    xrHit = null; xrSurfaceY = null; xrHitSetupDone = xrMode !== 'immersive-ar';
+    xrUnderwater = true; // underwater mode defaults ON in AR
+    xrStage = 0; xrDiveT = xrMode === 'immersive-vr' ? 1 : 0; xrAutoDiveAt = 0;
+    xrOcean.visible = false;
+    world.visible = false; // until first placement (floor hit or fallback)
+    document.body.classList.add('xr-on');
     if (tour.on) setTour(false, performance.now() / 1000);
     controls.enabled = false;
     controls.autoRotate = false;
     savedWorld.pos.copy(world.position);
     savedWorld.scale = world.scale.x;
-    // table-scale diorama floating in front of the viewer
-    var s = 0.085;
-    world.scale.setScalar(s);
-    if (xrMode === 'immersive-ar') {
-      world.position.set(0, -0.42, -1.45);
-      backdrop.visible = false;
-      seabed.visible = false;
-      rays.forEach(function (r) { r.mesh.visible = false; });
-      plankton.visible = false;
-      scene.fog = null;
-    } else {
-      world.position.set(0, 0.55, -1.6);
-      seabed.visible = false;
-    }
+    savedWorld.rotY = world.rotation.y;
+    world.scale.setScalar(XR_SCALE);
+    // Provisional spot until the first tracked pose arrives.
+    world.position.set(0, -1.02, -XR_DISTANCE);
+    world.rotation.y = 0;
+    // Hide ALL background scenery in AR and VR: the whole env group
+    // (gradient backdrop sphere, seabed, distant blue mountain cones,
+    // sun glow sprite, god-ray cones), fog and distant plankton.
+    // Only the city island itself stays in the room.
+    // AR: ALL background scenery hidden (mountain cones, backdrop,
+    // seabed, god rays, sun glow). VR: deep-blue environment visible.
+    env.visible = xrMode === 'immersive-vr';
+    backdrop.visible = seabed.visible = xrMode === 'immersive-vr';
+    rays.forEach(function (r) { r.mesh.visible = xrMode === 'immersive-vr'; });
+    plankton.visible = false;
+    scene.fog = null;
+    // Keep the fish circling the island instead of swimming through walls.
+    fishes.forEach(function (fish) {
+      if (fish.origRadius === undefined) { fish.origRadius = fish.radius; fish.origHeight = fish.height; }
+      fish.radius = Math.min(fish.origRadius, 8.2);
+      fish.height = Math.min(fish.origHeight, 5.2);
+    });
+    // XR lighting: without the deep-blue fog/backdrop balancing the
+    // normal view, the same lights blow the pale palace, sand and
+    // houses out to white against a real room. Drop exposure and
+    // sun/ambient substantially so gold and coral colours stay rich.
+    renderer.toneMappingExposure = 0.78;
+    hemiLight.intensity = 0.55;
+    sun.intensity = 1.25;
+    fill.intensity = 0.3;
+    // Tone down emissive on pale/gold/crystal materials in XR.
+    goldMat.emissiveIntensity = 0.18;
+    goldSoft.emissiveIntensity = 0.15;
+    crystalMat.emissiveIntensity = 0.22;
+    // Window/lamp glow slightly softer in XR (still clearly lit).
+    flickerMats.forEach(function (f) {
+      if (f.origBase === undefined) { f.origBase = f.base; f.origAmp = f.amp; }
+      f.base = f.origBase * 0.9;
+      f.amp = f.origAmp * 0.9;
+    });
+    // Point-light distances shrink with the world (scale^2), so dim
+    // them to match — at table scale they otherwise blow out nearby
+    // white stone and sand.
+    if (palace.userData.light) palace.userData.light.intensity = 0.18;
+    applyUnderwaterMode();
     showToast(xrMode === 'immersive-ar'
-      ? 'AR started — the city is on your table. Walk around it!'
+      ? 'AR started — the city is right in front of you. Walk around it!'
       : 'VR started — the city floats before you. Look around!', 4000);
   });
   renderer.xr.addEventListener('sessionend', function () {
     inXR = false;
+    xrPlaced = false;
+    xrUserScale = xrTargetScale = 1;
+    xrPointers = {}; xrPointerCount = 0; xrDragLast = null; xrTapStart = null;
+    xrHit = null; xrSurfaceY = null;
+    xrReticle.visible = false;
+    if (xrHitTestSource && xrHitTestSource.cancel) xrHitTestSource.cancel();
+    xrHitTestSource = null;
+    document.body.classList.remove('xr-on');
+    document.body.classList.remove('xr-underwater');
+    document.body.classList.remove('xr-stage1');
+    xrStage = 0; xrDiveT = 0; xrAutoDiveAt = 0;
+    xrOcean.visible = false;
+    if (xrTintEl) xrTintEl.style.opacity = '';
+    xrWaterGroup.visible = false;
+    rig.position.set(0, 0, 0);
+    world.visible = true;
     world.position.copy(savedWorld.pos);
     world.scale.setScalar(savedWorld.scale);
-    backdrop.visible = true;
-    seabed.visible = true;
-    rays.forEach(function (r) { r.mesh.visible = true; });
+    world.rotation.y = savedWorld.rotY;
+    // Restore the full underwater scenery for the normal 3D view.
+    env.visible = true;
     plankton.visible = true;
     scene.fog = new THREE.FogExp2(FOG_COLOR, 0.02);
+    fishes.forEach(function (fish) {
+      if (fish.origRadius !== undefined) { fish.radius = fish.origRadius; fish.height = fish.origHeight; }
+    });
+    flickerMats.forEach(function (f) {
+      if (f.origBase !== undefined) { f.base = f.origBase; f.amp = f.origAmp; }
+    });
+    if (palace.userData.light) palace.userData.light.intensity = 14;
+    // Restore normal-view exposure and lighting.
+    renderer.toneMappingExposure = 1.12;
+    hemiLight.intensity = 0.95;
+    sun.intensity = 2.1;
+    fill.intensity = 0.55;
+    hemiLight.color.set(0xbfeaff); hemiLight.groundColor.set(0x0b355e);
+    sun.color.set(0xd8f4ff);
+    fill.color.set(0x5fb6e8);
+    goldMat.emissiveIntensity = 0.38;
+    goldSoft.emissiveIntensity = 0.32;
+    crystalMat.emissiveIntensity = 0.5;
     controls.enabled = true;
     frameCamera();
     controls.target.set(0, 2.3, 0);
@@ -1205,7 +1807,7 @@ function initUnderwaterCity() {
   var tmpV = new THREE.Vector3();
   var tmpV2 = new THREE.Vector3();
 
-  function animate() {
+  function animate(time, frame) {
     var nowMs = performance.now();
     var dt = Math.min((nowMs - lastNow) / 1000, 0.05);
     lastNow = nowMs;
@@ -1283,7 +1885,138 @@ function initUnderwaterCity() {
       chestSparkles.material.opacity = 0.65 + Math.sin(t * 3.2) * 0.3;
     }
     var chest = world.userData.chest;
-    if (chest && chest.userData.light) chest.userData.light.intensity = 7 + Math.sin(t * 2.6) * 1.6;
+    if (chest && chest.userData.light) {
+      chest.userData.light.intensity = inXR
+        ? 0.1 + Math.sin(t * 2.6) * 0.025
+        : 7 + Math.sin(t * 2.6) * 1.6;
+    }
+
+    // Hit-test: track the surface the viewer is pointing at.
+    if (inXR && frame && xrHitTestSource && frame.getHitTestResults) {
+      try {
+        var hits = frame.getHitTestResults(xrHitTestSource);
+        if (hits.length) {
+          var pose = hits[0].getPose(renderer.xr.getReferenceSpace());
+          if (pose) {
+            var q = pose.transform.orientation;
+            var normal = new THREE.Vector3(0, 1, 0)
+              .applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
+            xrHit = {
+              x: pose.transform.position.x,
+              y: pose.transform.position.y,
+              z: pose.transform.position.z,
+              ny: normal.y,
+              at: performance.now()
+            };
+          }
+        }
+      } catch (err) { /* hit-test unavailable this frame */ }
+    }
+    var aimHit = inXR ? xrValidHit(0.5) : null;
+    xrReticle.visible = !!aimHit;
+    if (aimHit) xrReticle.position.set(aimHit.x, aimHit.y + 0.01, aimHit.z);
+
+    // Initial placement: AR starts at the ocean surface (on the
+    // detected floor when hit-test finds one promptly, else fixed
+    // distance ahead); VR starts already underwater with the city.
+    if (inXR && !xrPlaced) {
+      xrFrames++;
+      if (xrFrames >= 3) {
+        if (xrMode === 'immersive-vr') {
+          placeWorldInFrontOfViewer(false);
+          xrStage = 3; xrDiveT = 1; xrPlaced = true;
+        } else {
+          var firstHit = xrValidHit(0.7);
+          if (firstHit) setupOceanStage(firstHit, false, 0);
+          else if (xrFrames >= 60 || (xrHitSetupDone && !xrHitTestSource && xrFrames >= 10)) {
+            setupOceanStage(null, false, 0);
+          }
+        }
+      }
+    }
+    // Staged story progression (AR): walk into the ocean to dive.
+    if (inXR && xrMode === 'immersive-ar') {
+      xrOceanUniforms.uTime.value = t;
+      if (xrOcean.visible) {
+        var pulse = 1 + Math.sin(t * 1.3) * 0.015;
+        xrOcean.scale.set(pulse, 1, pulse);
+      }
+      if (xrStage === 1) {
+        var camPos3 = new THREE.Vector3();
+        camera.getWorldPosition(camPos3);
+        var odx = camPos3.x - xrOcean.position.x, odz = camPos3.z - xrOcean.position.z;
+        if (Math.sqrt(odx * odx + odz * odz) < OCEAN_RADIUS * 0.95) startDive();
+        else if (xrAutoDiveAt && performance.now() >= xrAutoDiveAt) startDive();
+      } else if (xrStage === 2) {
+        xrDiveT = Math.min(1, (performance.now() - xrDiveStart) / 1700);
+        xrOceanUniforms.uAlpha.value = 1 - xrDiveT;
+        if (xrOcean.userData.rim) xrOcean.userData.rim.material.opacity = 0.85 * (1 - xrDiveT);
+        if (xrDiveT > 0.35) world.visible = true; // city revealed ahead
+        if (xrDiveT >= 1) {
+          xrStage = 3;
+          xrOcean.visible = false;
+          setXRHint('Tap to place the island here · Pinch to zoom · Drag to rotate');
+        }
+      }
+      var smoothDive = xrDiveT * xrDiveT * (3 - 2 * xrDiveT);
+      xrUwFactor = xrUnderwater ? smoothDive : 0;
+      if (xrTintEl) xrTintEl.style.opacity = xrUwFactor;
+      if (scene.fog) scene.fog.density = 0.24 * xrUwFactor;
+      xrWaterGroup.visible = xrUwFactor > 0.02;
+    } else if (inXR) {
+      xrUwFactor = 1; // VR is fully underwater
+    }
+    // Ease pinch/button zoom and drag rotation toward their targets.
+    if (inXR) {
+      var ease = 1 - Math.exp(-dt * 9);
+      xrUserScale += (xrTargetScale - xrUserScale) * ease;
+      var reveal = 1;
+      if (xrMode === 'immersive-ar' && xrStage < 3) {
+        var ru = Math.max(0, Math.min(1, (xrDiveT - 0.35) / 0.65));
+        reveal = 0.55 + 0.45 * ru * ru * (3 - 2 * ru);
+      }
+      world.scale.setScalar(XR_SCALE * xrUserScale * reveal);
+      // Keep the rock underside resting on its surface while scaling.
+      if (xrSurfaceY !== null) {
+        world.position.y = xrSurfaceY + ISLAND_BOTTOM * XR_SCALE * xrUserScale * reveal;
+      }
+      xrCurrentRotY += (xrTargetRotY - xrCurrentRotY) * ease;
+      if (xrPlaced) world.rotation.y = xrCurrentRotY;
+      // Background scenery must never leak into AR.
+      if (xrMode === 'immersive-ar' && env.visible) env.visible = false;
+    }
+    // Underwater volume follows the viewer with lag, so plankton and
+    // bubbles drift past as they walk; rays shimmer gently.
+    if (inXR && xrWaterGroup.visible) {
+      var camPos2 = new THREE.Vector3();
+      camera.getWorldPosition(camPos2);
+      if (xrWaterGroup.position.distanceTo(camPos2) > 3) xrWaterGroup.position.copy(camPos2);
+      else xrWaterGroup.position.lerp(camPos2, 1 - Math.exp(-dt * 1.6));
+      for (var ci = 0; ci < xrWaterClouds.length; ci++) {
+        var cloud = xrWaterClouds[ci];
+        var attr = cloud.points.geometry.attributes.position;
+        for (var pi = 0; pi < cloud.count; pi++) {
+          var py = cloud.base[pi * 3 + 1] + t * cloud.speeds[pi];
+          py = -1.3 + ((py + 1.3) % 3.0);
+          attr.setXYZ(pi,
+            cloud.base[pi * 3] + Math.sin(t * 0.4 + pi) * 0.05,
+            py,
+            cloud.base[pi * 3 + 2] + Math.cos(t * 0.33 + pi * 1.7) * 0.05);
+        }
+        attr.needsUpdate = true;
+        cloud.points.material.opacity = cloud.baseOpacity * xrUwFactor;
+      }
+      for (var wi = 0; wi < xrWaterRays.length; wi++) {
+        var wr = xrWaterRays[wi];
+        wr.mesh.material.opacity = wr.base * xrUwFactor * (0.7 + Math.sin(t * 0.5 + wr.phase) * 0.4);
+        wr.mesh.rotation.z = 0.2 + Math.sin(t * 0.16 + wr.phase) * 0.03;
+      }
+    }
+    // VR: gentle floating bob, like drifting in the water.
+    if (inXR && xrMode === 'immersive-vr' && !reducedMotion) {
+      rig.position.y = Math.sin(t * 0.45) * 0.035;
+      rig.position.x = Math.sin(t * 0.3) * 0.02;
+    }
 
     // camera: dive tour or orbit
     if (tour.on && !inXR) {
