@@ -1163,20 +1163,46 @@ function initUnderwaterCity() {
   var audioDepth = 0.85;       // 0 surface .. 1 fully underwater
   var audioDepthAt = 0;
 
+  // Seamless noise loop: generate a little extra past the end and
+  // equal-power crossfade that continuation into the head of the
+  // buffer, so the loop point has no click. The "soft" variant is
+  // pre-smoothed (one-pole low-passed) white noise — raw white noise
+  // reads as crackly static on a phone speaker.
   function makeNoiseBuffer(ctx, brown) {
-    var len = ctx.sampleRate * 4;
-    var buffer = ctx.createBuffer(1, len, ctx.sampleRate);
-    var data = buffer.getChannelData(0);
+    var len = ctx.sampleRate * 6;
+    var fade = Math.floor(ctx.sampleRate * 1.2);
+    var raw = new Float32Array(len + fade);
     var last = 0;
-    for (var i = 0; i < len; i++) {
+    for (var i = 0; i < raw.length; i++) {
       var white = Math.random() * 2 - 1;
       if (brown) {
         last = (last + 0.02 * white) / 1.02;
-        data[i] = last * 3.5;
+        raw[i] = last * 3.5;
       } else {
-        data[i] = white * 0.5;
+        last = last * 0.68 + white * 0.32;
+        raw[i] = last;
       }
     }
+    var buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    var data = buffer.getChannelData(0);
+    for (var j = 0; j < len; j++) data[j] = raw[j];
+    for (var k = 0; k < fade; k++) {
+      var w = k / fade;
+      w = w * w * (3 - 2 * w);
+      data[k] = raw[len + k] * Math.sqrt(1 - w) + raw[k] * Math.sqrt(w);
+    }
+    // Remove DC and normalize the peak so levels are predictable
+    // (no surprise clipping into the compressor).
+    var mean = 0, peak = 0;
+    for (var m = 0; m < len; m++) mean += data[m];
+    mean /= len;
+    for (var n = 0; n < len; n++) {
+      data[n] -= mean;
+      var a = Math.abs(data[n]);
+      if (a > peak) peak = a;
+    }
+    var scale = (brown ? 0.6 : 0.5) / (peak || 1);
+    for (var p = 0; p < len; p++) data[p] *= scale;
     return buffer;
   }
   function audioPan(ctx, value) {
@@ -1188,22 +1214,35 @@ function initUnderwaterCity() {
     return ctx.createGain();
   }
   function scheduleBubble() {
-    setTimeout(scheduleBubble, 350 + Math.random() * 1700 / (0.35 + audioDepth));
+    // Occasional and unhurried — frequent sharp blips are what read
+    // as "prepet prepet" crackle on a phone speaker.
+    setTimeout(scheduleBubble, 1100 + Math.random() * 2800 / (0.35 + audioDepth));
     if (!audioCtx || audioCtx.state !== 'running' || audioDepth < 0.25) return;
     var ctx = audioCtx, now = ctx.currentTime;
     var osc = ctx.createOscillator();
     var gain = ctx.createGain();
-    var pan = audioPan(ctx, Math.random() * 1.4 - 0.7);
-    var f0 = 420 + Math.random() * 380;
+    var filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass'; filter.frequency.value = 850; filter.Q.value = 0.4;
+    var panValue = Math.random() * 1.1 - 0.55;
+    var pan = audioPan(ctx, panValue);
+    if (pan.pan) {
+      pan.pan.setValueAtTime(panValue, now);
+      pan.pan.linearRampToValueAtTime(panValue * 0.6, now + 0.8);
+    }
+    var f0 = 300 + Math.random() * 220;
     osc.type = 'sine';
     osc.frequency.setValueAtTime(f0, now);
-    osc.frequency.exponentialRampToValueAtTime(f0 * (1.6 + Math.random() * 0.5), now + 0.09);
-    var peak = (0.012 + 0.034 * audioDepth) * (0.55 + Math.random() * 0.7);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(peak, now + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-    osc.connect(gain); gain.connect(pan); pan.connect(audioNodes.master);
-    osc.start(now); osc.stop(now + 0.2);
+    osc.frequency.exponentialRampToValueAtTime(f0 * (1.22 + Math.random() * 0.2), now + 0.45);
+    // Long, soft envelope: slow swell in, slower melt away, quiet.
+    var peak = (0.006 + 0.013 * audioDepth) * (0.6 + Math.random() * 0.6);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.18);
+    gain.gain.setTargetAtTime(0, now + 0.18, 0.16);
+    osc.connect(gain); gain.connect(filter); filter.connect(pan); pan.connect(audioNodes.master);
+    osc.onended = function () {
+      try { osc.disconnect(); gain.disconnect(); filter.disconnect(); pan.disconnect(); } catch (e) {}
+    };
+    osc.start(now); osc.stop(now + 1.1);
   }
   function scheduleChime() {
     setTimeout(scheduleChime, 8000 + Math.random() * 14000);
@@ -1211,32 +1250,37 @@ function initUnderwaterCity() {
     var ctx = audioCtx, now = ctx.currentTime;
     var bases = [196, 220, 247, 294];
     var f0 = bases[Math.floor(Math.random() * bases.length)] * (0.95 + Math.random() * 0.1);
-    var pan = audioPan(ctx, Math.random() * 1.0 - 0.5);
-    pan.connect(audioNodes.master);
+    var pan = audioPan(ctx, Math.random() * 0.8 - 0.4);
+    var filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass'; filter.frequency.value = 750; filter.Q.value = 0.4;
+    filter.connect(pan); pan.connect(audioNodes.master);
     var gain = ctx.createGain();
-    var peak = 0.03 * audioDepth;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(peak, now + 0.45);
-    gain.gain.setValueAtTime(peak, now + 1.1);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.0);
-    gain.connect(pan);
+    var peak = 0.02 * audioDepth;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.9);
+    gain.gain.setTargetAtTime(0, now + 1.5, 0.85);
+    gain.connect(filter);
     [1, 2].forEach(function (mult) {
       var osc = ctx.createOscillator();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(f0 * mult, now);
-      osc.frequency.exponentialRampToValueAtTime(f0 * mult * 1.5, now + 1.25);
-      osc.frequency.exponentialRampToValueAtTime(f0 * mult * 1.12, now + 2.9);
+      osc.frequency.exponentialRampToValueAtTime(f0 * mult * 1.18, now + 2.0);
+      osc.frequency.exponentialRampToValueAtTime(f0 * mult * 1.05, now + 4.2);
       var vib = ctx.createOscillator();
       vib.frequency.value = 4.5;
       var vibGain = ctx.createGain();
-      vibGain.gain.value = 16;
+      vibGain.gain.setValueAtTime(0, now);
+      vibGain.gain.linearRampToValueAtTime(10, now + 1.2);
       vib.connect(vibGain); vibGain.connect(osc.detune);
       var og = ctx.createGain();
-      og.gain.value = mult === 1 ? 1 : 0.32;
+      og.gain.value = mult === 1 ? 1 : 0.25;
       osc.connect(og); og.connect(gain);
-      osc.start(now); osc.stop(now + 3.1);
-      vib.start(now); vib.stop(now + 3.1);
+      osc.start(now); osc.stop(now + 5.2);
+      vib.start(now); vib.stop(now + 5.2);
     });
+    setTimeout(function () {
+      try { gain.disconnect(); filter.disconnect(); pan.disconnect(); } catch (e) {}
+    }, 5400);
   }
   function ensureAudio() {
     var AC = window.AudioContext || window.webkitAudioContext;
@@ -1248,11 +1292,17 @@ function initUnderwaterCity() {
     var ctx = new AC();
     audioCtx = ctx;
     var master = ctx.createGain();
-    master.gain.setValueAtTime(0.0001, ctx.currentTime);
-    master.gain.exponentialRampToValueAtTime(0.85, ctx.currentTime + 1.4);
+    master.gain.setValueAtTime(0, ctx.currentTime);
+    master.gain.linearRampToValueAtTime(0.55, ctx.currentTime + 2.8);
+    // Gentle master low-pass takes any harsh edge off the top end;
+    // a slow, soft-knee compressor just catches swells without the
+    // pumping/distortion a fast, hard one adds to low rumble.
+    var masterFilter = ctx.createBiquadFilter();
+    masterFilter.type = 'lowpass'; masterFilter.frequency.value = 3200; masterFilter.Q.value = 0.3;
     var comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -24; comp.ratio.value = 4;
-    master.connect(comp); comp.connect(ctx.destination);
+    comp.threshold.value = -20; comp.knee.value = 30; comp.ratio.value = 2;
+    comp.attack.value = 0.06; comp.release.value = 0.6;
+    master.connect(masterFilter); masterFilter.connect(comp); comp.connect(ctx.destination);
 
     // Deep muffled ocean wash: brown noise through a low-pass whose
     // cutoff sinks as the dive deepens, swelling on a slow LFO.
@@ -1260,17 +1310,24 @@ function initUnderwaterCity() {
     washSrc.buffer = makeNoiseBuffer(ctx, true);
     washSrc.loop = true;
     var washFilter = ctx.createBiquadFilter();
-    washFilter.type = 'lowpass'; washFilter.Q.value = 0.4;
+    washFilter.type = 'lowpass'; washFilter.Q.value = 0.3;
+    washFilter.frequency.value = 400;
+    // Every gain starts at zero and is ramped up by
+    // updateAudioDepth — a gain left at its default of 1 (or an LFO
+    // gain of 1 swinging it 0..2) bursts/crackles at startup.
     var washGain = ctx.createGain();
+    washGain.gain.value = 0;
     washSrc.connect(washFilter); washFilter.connect(washGain); washGain.connect(master);
     var washLfo = ctx.createOscillator();
-    washLfo.frequency.value = 0.08;
+    washLfo.frequency.value = 0.06;
     var washLfoGain = ctx.createGain();
+    washLfoGain.gain.value = 0;
     washLfo.connect(washLfoGain); washLfoGain.connect(washGain.gain);
     var filterLfo = ctx.createOscillator();
-    filterLfo.frequency.value = 0.053;
+    filterLfo.frequency.value = 0.04;
     var filterLfoGain = ctx.createGain();
-    filterLfoGain.gain.value = 55;
+    filterLfoGain.gain.setValueAtTime(0, ctx.currentTime);
+    filterLfoGain.gain.setTargetAtTime(30, ctx.currentTime, 1.5);
     filterLfo.connect(filterLfoGain); filterLfoGain.connect(washFilter.frequency);
     washSrc.start(); washLfo.start(); filterLfo.start();
 
@@ -1279,12 +1336,14 @@ function initUnderwaterCity() {
     hissSrc.buffer = makeNoiseBuffer(ctx, false);
     hissSrc.loop = true;
     var hissFilter = ctx.createBiquadFilter();
-    hissFilter.type = 'bandpass'; hissFilter.frequency.value = 700; hissFilter.Q.value = 0.6;
+    hissFilter.type = 'lowpass'; hissFilter.frequency.value = 1000; hissFilter.Q.value = 0.3;
     var hissGain = ctx.createGain();
+    hissGain.gain.value = 0;
     hissSrc.connect(hissFilter); hissFilter.connect(hissGain); hissGain.connect(master);
     var hissLfo = ctx.createOscillator();
-    hissLfo.frequency.value = 0.11;
+    hissLfo.frequency.value = 0.08;
     var hissLfoGain = ctx.createGain();
+    hissLfoGain.gain.value = 0;
     hissLfo.connect(hissLfoGain); hissLfoGain.connect(hissGain.gain);
     hissSrc.start(); hissLfo.start();
 
@@ -1316,20 +1375,22 @@ function initUnderwaterCity() {
   function updateAudioDepth(depth, force) {
     depth = Math.max(0, Math.min(1, depth));
     var nowMs = performance.now();
-    if (!force && Math.abs(depth - audioDepth) < 0.02) return;
-    if (!force && nowMs - audioDepthAt < 150) return;
+    if (!force && Math.abs(depth - audioDepth) < 0.015) return;
+    if (!force && nowMs - audioDepthAt < 300) return;
     audioDepth = depth;
     audioDepthAt = nowMs;
     if (!audioCtx || !audioNodes) return;
-    var t = audioCtx.currentTime, tc = 0.6;
-    var washBase = 0.2 + 0.38 * depth;
+    // Slow time constant + modest levels: nothing in the mix ever
+    // steps or pumps, it only drifts.
+    var t = audioCtx.currentTime, tc = 0.9;
+    var washBase = 0.12 + 0.3 * depth;
     audioNodes.washGain.gain.setTargetAtTime(washBase, t, tc);
-    audioNodes.washLfoGain.gain.setTargetAtTime(washBase * 0.38, t, tc);
-    audioNodes.washFilter.frequency.setTargetAtTime(1150 * Math.pow(320 / 1150, depth), t, tc);
-    var hissBase = 0.02 * (1 - depth) + 0.003;
+    audioNodes.washLfoGain.gain.setTargetAtTime(washBase * 0.25, t, tc);
+    audioNodes.washFilter.frequency.setTargetAtTime(850 * Math.pow(240 / 850, depth), t, tc);
+    var hissBase = 0.09 * (1 - depth) + 0.01;
     audioNodes.hissGain.gain.setTargetAtTime(hissBase, t, tc);
-    audioNodes.hissLfoGain.gain.setTargetAtTime(hissBase * 0.45, t, tc);
-    audioNodes.rumbleGain.gain.setTargetAtTime(0.022 * depth * depth, t, tc);
+    audioNodes.hissLfoGain.gain.setTargetAtTime(hissBase * 0.3, t, tc);
+    audioNodes.rumbleGain.gain.setTargetAtTime(0.014 * depth * depth, t, tc);
   }
 
   /* ---------- dive tour ---------- */
