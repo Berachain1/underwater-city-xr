@@ -1151,6 +1151,187 @@ function initUnderwaterCity() {
   var hintOrbit = '<b>Drag</b> to look around &nbsp;·&nbsp; <b>Scroll / pinch</b> to zoom';
   var hintTour = 'Diving through the city — <b>tap the water</b> to take control';
 
+  /* ---------- underwater ambient audio (WebAudio, no files) ----------
+     Generated live: deep muffled ocean wash (filtered brown noise
+     with slow LFO swells), faint surface-wave hiss above water,
+     soft bubble blips, and an occasional distant whale-like tone.
+     Starts on the Enter AR/VR or Dive tap (autoplay policy), plays
+     through phone/headset/headphone speakers at a gentle volume,
+     and deepens as the dive stage progresses. No extra buttons. */
+  var audioCtx = null;
+  var audioNodes = null;
+  var audioDepth = 0.85;       // 0 surface .. 1 fully underwater
+  var audioDepthAt = 0;
+
+  function makeNoiseBuffer(ctx, brown) {
+    var len = ctx.sampleRate * 4;
+    var buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    var data = buffer.getChannelData(0);
+    var last = 0;
+    for (var i = 0; i < len; i++) {
+      var white = Math.random() * 2 - 1;
+      if (brown) {
+        last = (last + 0.02 * white) / 1.02;
+        data[i] = last * 3.5;
+      } else {
+        data[i] = white * 0.5;
+      }
+    }
+    return buffer;
+  }
+  function audioPan(ctx, value) {
+    if (ctx.createStereoPanner) {
+      var pan = ctx.createStereoPanner();
+      pan.pan.value = value;
+      return pan;
+    }
+    return ctx.createGain();
+  }
+  function scheduleBubble() {
+    setTimeout(scheduleBubble, 350 + Math.random() * 1700 / (0.35 + audioDepth));
+    if (!audioCtx || audioCtx.state !== 'running' || audioDepth < 0.25) return;
+    var ctx = audioCtx, now = ctx.currentTime;
+    var osc = ctx.createOscillator();
+    var gain = ctx.createGain();
+    var pan = audioPan(ctx, Math.random() * 1.4 - 0.7);
+    var f0 = 420 + Math.random() * 380;
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(f0 * (1.6 + Math.random() * 0.5), now + 0.09);
+    var peak = (0.012 + 0.034 * audioDepth) * (0.55 + Math.random() * 0.7);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    osc.connect(gain); gain.connect(pan); pan.connect(audioNodes.master);
+    osc.start(now); osc.stop(now + 0.2);
+  }
+  function scheduleChime() {
+    setTimeout(scheduleChime, 8000 + Math.random() * 14000);
+    if (!audioCtx || audioCtx.state !== 'running' || audioDepth < 0.4) return;
+    var ctx = audioCtx, now = ctx.currentTime;
+    var bases = [196, 220, 247, 294];
+    var f0 = bases[Math.floor(Math.random() * bases.length)] * (0.95 + Math.random() * 0.1);
+    var pan = audioPan(ctx, Math.random() * 1.0 - 0.5);
+    pan.connect(audioNodes.master);
+    var gain = ctx.createGain();
+    var peak = 0.03 * audioDepth;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.45);
+    gain.gain.setValueAtTime(peak, now + 1.1);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.0);
+    gain.connect(pan);
+    [1, 2].forEach(function (mult) {
+      var osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f0 * mult, now);
+      osc.frequency.exponentialRampToValueAtTime(f0 * mult * 1.5, now + 1.25);
+      osc.frequency.exponentialRampToValueAtTime(f0 * mult * 1.12, now + 2.9);
+      var vib = ctx.createOscillator();
+      vib.frequency.value = 4.5;
+      var vibGain = ctx.createGain();
+      vibGain.gain.value = 16;
+      vib.connect(vibGain); vibGain.connect(osc.detune);
+      var og = ctx.createGain();
+      og.gain.value = mult === 1 ? 1 : 0.32;
+      osc.connect(og); og.connect(gain);
+      osc.start(now); osc.stop(now + 3.1);
+      vib.start(now); vib.stop(now + 3.1);
+    });
+  }
+  function ensureAudio() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return;
+    }
+    var ctx = new AC();
+    audioCtx = ctx;
+    var master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.exponentialRampToValueAtTime(0.85, ctx.currentTime + 1.4);
+    var comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -24; comp.ratio.value = 4;
+    master.connect(comp); comp.connect(ctx.destination);
+
+    // Deep muffled ocean wash: brown noise through a low-pass whose
+    // cutoff sinks as the dive deepens, swelling on a slow LFO.
+    var washSrc = ctx.createBufferSource();
+    washSrc.buffer = makeNoiseBuffer(ctx, true);
+    washSrc.loop = true;
+    var washFilter = ctx.createBiquadFilter();
+    washFilter.type = 'lowpass'; washFilter.Q.value = 0.4;
+    var washGain = ctx.createGain();
+    washSrc.connect(washFilter); washFilter.connect(washGain); washGain.connect(master);
+    var washLfo = ctx.createOscillator();
+    washLfo.frequency.value = 0.08;
+    var washLfoGain = ctx.createGain();
+    washLfo.connect(washLfoGain); washLfoGain.connect(washGain.gain);
+    var filterLfo = ctx.createOscillator();
+    filterLfo.frequency.value = 0.053;
+    var filterLfoGain = ctx.createGain();
+    filterLfoGain.gain.value = 55;
+    filterLfo.connect(filterLfoGain); filterLfoGain.connect(washFilter.frequency);
+    washSrc.start(); washLfo.start(); filterLfo.start();
+
+    // Faint surface-wave hiss, mostly heard above water.
+    var hissSrc = ctx.createBufferSource();
+    hissSrc.buffer = makeNoiseBuffer(ctx, false);
+    hissSrc.loop = true;
+    var hissFilter = ctx.createBiquadFilter();
+    hissFilter.type = 'bandpass'; hissFilter.frequency.value = 700; hissFilter.Q.value = 0.6;
+    var hissGain = ctx.createGain();
+    hissSrc.connect(hissFilter); hissFilter.connect(hissGain); hissGain.connect(master);
+    var hissLfo = ctx.createOscillator();
+    hissLfo.frequency.value = 0.11;
+    var hissLfoGain = ctx.createGain();
+    hissLfo.connect(hissLfoGain); hissLfoGain.connect(hissGain.gain);
+    hissSrc.start(); hissLfo.start();
+
+    // Very low rumble that only arrives fully underwater.
+    var rumbleGain = ctx.createGain();
+    rumbleGain.gain.value = 0;
+    rumbleGain.connect(master);
+    [52, 78].forEach(function (freq, idx) {
+      var osc = ctx.createOscillator();
+      osc.type = 'sine'; osc.frequency.value = freq;
+      var og = ctx.createGain();
+      og.gain.value = idx === 0 ? 1 : 0.4;
+      osc.connect(og); og.connect(rumbleGain);
+      osc.start();
+    });
+
+    audioNodes = {
+      master: master, washFilter: washFilter, washGain: washGain,
+      washLfoGain: washLfoGain, hissGain: hissGain, hissLfoGain: hissLfoGain,
+      rumbleGain: rumbleGain
+    };
+    updateAudioDepth(audioDepth, true);
+    scheduleBubble();
+    scheduleChime();
+    if (ctx.state === 'suspended') ctx.resume();
+  }
+  // Ramp the mix between surface and underwater. Called from
+  // animate() with the current dive progress; throttled internally.
+  function updateAudioDepth(depth, force) {
+    depth = Math.max(0, Math.min(1, depth));
+    var nowMs = performance.now();
+    if (!force && Math.abs(depth - audioDepth) < 0.02) return;
+    if (!force && nowMs - audioDepthAt < 150) return;
+    audioDepth = depth;
+    audioDepthAt = nowMs;
+    if (!audioCtx || !audioNodes) return;
+    var t = audioCtx.currentTime, tc = 0.6;
+    var washBase = 0.2 + 0.38 * depth;
+    audioNodes.washGain.gain.setTargetAtTime(washBase, t, tc);
+    audioNodes.washLfoGain.gain.setTargetAtTime(washBase * 0.38, t, tc);
+    audioNodes.washFilter.frequency.setTargetAtTime(1150 * Math.pow(320 / 1150, depth), t, tc);
+    var hissBase = 0.02 * (1 - depth) + 0.003;
+    audioNodes.hissGain.gain.setTargetAtTime(hissBase, t, tc);
+    audioNodes.hissLfoGain.gain.setTargetAtTime(hissBase * 0.45, t, tc);
+    audioNodes.rumbleGain.gain.setTargetAtTime(0.022 * depth * depth, t, tc);
+  }
+
   /* ---------- dive tour ---------- */
   var tourBtn = document.getElementById('tourBtn');
   var tourLabel = document.getElementById('tourLabel');
@@ -1187,7 +1368,10 @@ function initUnderwaterCity() {
       controls.update();
     }
   }
-  tourBtn.addEventListener('click', function () { setTour(!tour.on, performance.now() / 1000); });
+  tourBtn.addEventListener('click', function () {
+    if (!tour.on) ensureAudio();
+    setTour(!tour.on, performance.now() / 1000);
+  });
   renderer.domElement.addEventListener('pointerdown', function () {
     controls.autoRotate = false;
     if (tour.on) setTour(false, performance.now() / 1000);
@@ -1230,6 +1414,8 @@ function initUnderwaterCity() {
   checkXR();
 
   xrBtn.addEventListener('click', function () {
+    ensureAudio();
+    updateAudioDepth(0.12, true); // faint surface waves until the dive
     if (renderer.xr.isPresenting) return;
     if (!xrMode) {
       showToast('AR/VR needs a phone with AR support (Android Chrome) or a VR headset browser. ' +
@@ -1418,6 +1604,7 @@ function initUnderwaterCity() {
 
   function startDive() {
     if (!inXR || xrStage !== 1) return;
+    ensureAudio();
     xrStage = 2;
     xrDiveStart = performance.now();
     xrAutoDiveAt = 0;
@@ -1784,6 +1971,7 @@ function initUnderwaterCity() {
   }
 
   renderer.xr.addEventListener('sessionstart', function () {
+    ensureAudio();
     inXR = true;
     xrPlaced = false;
     xrFrames = 0;
@@ -2188,6 +2376,13 @@ function initUnderwaterCity() {
       rig.position.y = Math.sin(t * 0.45) * 0.035;
       rig.position.x = Math.sin(t * 0.3) * 0.02;
     }
+
+    // Audio follows the story: faint surface waves at the ocean,
+    // full muffled ambience once underwater (always so in VR, the
+    // dive tour, and the normal underwater view).
+    updateAudioDepth(inXR
+      ? (xrMode === 'immersive-vr' ? 1 : (xrUnderwater ? 0.12 + 0.88 * xrDiveT : 0.12))
+      : (tour.on ? 1 : 0.85));
 
     // camera: dive tour or orbit
     if (tour.on && !inXR) {
