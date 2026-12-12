@@ -710,7 +710,7 @@ function initUnderwaterCity() {
     goblet.rotation.z = 1.25;
     mesh(chest, new THREE.TorusGeometry(0.16, 0.035, 8, 24), goldMat, -0.82, 0.1, 0.62).rotation.x = Math.PI / 2.3;
 
-    var chestLight = new THREE.PointLight(0xffd27a, 7, 6.5, 1.8);
+    var chestLight = new THREE.PointLight(0xffd27a, 4.2, 6.5, 1.8);
     chestLight.position.set(0, 1.35, 0.5);
     chest.add(chestLight);
     chest.userData.light = chestLight;
@@ -723,7 +723,7 @@ function initUnderwaterCity() {
     var sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     chestSparkles = new THREE.Points(sg, new THREE.PointsMaterial({
-      map: dotTex, color: 0xffe29a, size: 0.16, transparent: true, opacity: 0.9,
+      map: dotTex, color: 0xffc95e, size: 0.12, transparent: true, opacity: 0.75,
       depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true
     }));
     chest.add(chestSparkles);
@@ -2177,17 +2177,27 @@ function initUnderwaterCity() {
       rays[rI].mesh.material.opacity = rays[rI].base * (0.75 + Math.sin(t * 0.5 + rays[rI].phase) * 0.35);
       rays[rI].mesh.rotation.z = 0.22 + Math.sin(t * 0.18 + rays[rI].phase) * 0.025;
     }
-    // treasure sparkle
+    // Treasure sparkle: a gentle golden twinkle, never a white blob.
+    // PointsMaterial size is NOT scaled by the world scale, so in XR
+    // (world ~0.11x, camera ~1 m away) the unscaled points stacked up
+    // into a huge blown-out glow over the chest. Scale the point size
+    // with the world and drop the opacity in XR so the coins stay
+    // visible through a soft sparkle.
     if (chestSparkles) {
       chestSparkles.rotation.y = t * 0.7;
       chestSparkles.position.y = Math.sin(t * 1.6) * 0.09;
-      chestSparkles.material.opacity = 0.65 + Math.sin(t * 3.2) * 0.3;
+      chestSparkles.material.size = inXR ? 0.12 * world.scale.x : 0.12;
+      chestSparkles.material.opacity = inXR
+        ? 0.3 + Math.sin(t * 3.2) * 0.12
+        : 0.55 + Math.sin(t * 3.2) * 0.2;
     }
     var chest = world.userData.chest;
     if (chest && chest.userData.light) {
+      // In XR the light sits centimetres from the coins, so even a
+      // small intensity blows them out — keep it a faint warm kiss.
       chest.userData.light.intensity = inXR
-        ? 0.1 + Math.sin(t * 2.6) * 0.025
-        : 7 + Math.sin(t * 2.6) * 1.6;
+        ? 0.02 + Math.sin(t * 2.6) * 0.006
+        : 4.2 + Math.sin(t * 2.6) * 0.9;
     }
 
     // Hit-test: track the surface the viewer is pointing at.
